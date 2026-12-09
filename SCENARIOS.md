@@ -18,8 +18,9 @@ LSP6 bit order (CHANGEOWNER 0x1 … EXECUTE_RELAY_CALL 0x400000).
 | K Batch requests (step-through confirmation) | 6 | K01, K03 SAFE on Testnet (0.0001 LYXt each), REJECT ONLY on Mainnet; K04–K08 REJECT ONLY |
 
 **LUKSO Mainnet** (chain 42) uses the same scenarios and the same rule: SAFE TO SIGN only for transactions that touch
-nothing but the disposable controllers. K01 and K03 would move real LYX there, so they are REJECT ONLY on Mainnet
-(`catalog.js` downgrades them and `verifyBatchSafe` never accepts a batch on Mainnet; `npm run check` asserts both).
+nothing but the disposable controllers. K01 and K03 would move real LYX there, so they are REJECT ONLY on Mainnet (and on
+any chain other than LUKSO Testnet): `catalog.js` downgrades them and `verifyBatchSafe` accepts a batch only on Testnet;
+`npm run check` asserts both.
 
 **Generic permission editor** (“Requested permissions”, top of the page): not a numbered scenario. It writes
 `AddressPermissions:Permissions:<address>` for any address (`setData`), or, for an address that is not in

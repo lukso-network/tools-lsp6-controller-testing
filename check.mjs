@@ -634,7 +634,7 @@ function verifyBuilt(s, f, built, exp) {
 
 const makeCtx = f => C.makeContext({ upAddress: UP, kv: f.kv });
 // K01 sends the LSP7 token named in ?lsp7=; the fixtures list no LSP5 assets.
-const makeBatchCtx = f => C.makeContext({ upAddress: UP, kv: { ...f.kv, [KEY_LSP3]: LSP3_VALUE }, lsp7Token: LSP7_T });
+const makeBatchCtx = f => C.makeContext({ upAddress: UP, chainId: L.TESTNET_CHAIN_ID, kv: { ...f.kv, [KEY_LSP3]: LSP3_VALUE }, lsp7Token: LSP7_T });
 
 // K01's token: ?lsp7 wins, else the first LSP5ReceivedAssets entry, else none.
 {
@@ -829,6 +829,11 @@ for (const f of FIXTURES) {
   const mainnet = C.makeContext({ upAddress: UP, chainId: "0x2a", kv, lsp7Token: LSP7_T });
   const testnet = C.makeContext({ upAddress: UP, chainId: "0x1069", kv, lsp7Token: LSP7_T });
   eq([mainnet.mainnet, testnet.mainnet], [true, false], `ctx.mainnet (${f.name})`);
+  // Any chain other than LUKSO Testnet (e.g. ?anyProfile=1 on Ethereum, or no chain): K01/K03 not SAFE either.
+  for (const other of ["0x1", undefined]) {
+    const o = C.makeContext({ upAddress: UP, chainId: other, kv, lsp7Token: LSP7_T });
+    for (const id of ["K01", "K03"]) eq(C.buildScenario(C.scenarioById(id), o).safety, C.REJECT, `${id} REJECT ONLY on chain ${other} (${f.name})`);
+  }
   for (const id of ["K01", "K03"]) {
     const m = C.buildScenario(C.scenarioById(id), mainnet);
     const t = C.buildScenario(C.scenarioById(id), testnet);

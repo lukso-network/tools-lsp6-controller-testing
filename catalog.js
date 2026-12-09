@@ -51,8 +51,9 @@ const short = a => (a ? `${a.slice(0, 6)}…${a.slice(-4)}` : "—");
 /**
  * ctx = { upAddress, chainId, mainnet, kv, target, index1, d1, d2, existing, controllers, array }
  * kv holds every key the page read (lowercase key -> lowercase hex value).
- * chainId is the wallet's chain (hex); on LUKSO Mainnet (0x2a) nothing that
- * moves value is SAFE (see verifyBatchSafe).
+ * chainId is the wallet's chain (hex). Batches that move value are SAFE only
+ * on LUKSO Testnet (0x1069); on Mainnet and any other chain they are REJECT
+ * ONLY (see valueSafety and verifyBatchSafe).
  */
 export function makeContext({ upAddress, chainId, kv, targetAddress, lsp7Token, lsp7Amount }) {
   const { array, controllers } = L.listControllers(kv, L.DISPOSABLES);
@@ -70,6 +71,7 @@ export function makeContext({ upAddress, chainId, kv, targetAddress, lsp7Token, 
     upAddress: L.lc(upAddress),
     chainId: chainId ? L.lc(chainId) : null,
     mainnet: L.isMainnet(chainId),
+    testnet: !!chainId && L.lc(chainId) === L.TESTNET_CHAIN_ID,
     kv,
     array,
     controllers,
@@ -729,10 +731,13 @@ const batch = (call, parts, extra) => ({
   malformed: [],
   ...extra,
 });
-/** K01/K03: SAFE on Testnet; on Mainnet they would move real LYX/tokens, so REJECT ONLY. */
+/** K01/K03: SAFE only on LUKSO Testnet; on Mainnet (or any other chain) they would move real value, so REJECT ONLY. */
 const MAINNET_VALUE_NOTE = "LUKSO MAINNET: this would move real LYX (and tokens). REJECT ONLY: look at the screen, then reject it.";
+const OTHER_CHAIN_VALUE_NOTE = "Not LUKSO Testnet: this would move value on this chain. REJECT ONLY: look at the screen, then reject it.";
 const valueSafety = (ctx, subject) =>
-  ctx.mainnet ? { safety: REJECT, subject: `${subject} (MAINNET: real LYX)`, mainnetNote: MAINNET_VALUE_NOTE } : { safety: SAFE, subject };
+  ctx.testnet ? { safety: SAFE, subject }
+  : ctx.mainnet ? { safety: REJECT, subject: `${subject} (MAINNET: real LYX)`, mainnetNote: MAINNET_VALUE_NOTE }
+  : { safety: REJECT, subject: `${subject} (not Testnet)`, mainnetNote: OTHER_CHAIN_VALUE_NOTE };
 
 add({ id: "K01", section: "K", kind: SAFE, title: "UP executeBatch: LYX + LSP7 + contract call (3 steps)",
   description: "executeBatch of 0.0001 LYXt to 0x8D66…Fc67, an LSP7 transfer of 1 unit to it, and a call that does nothing. Relayer pays.",
@@ -855,7 +860,7 @@ export function verifySafe(ctx, built) {
  */
 function verifyBatchSafe(ctx, built) {
   const reasons = [];
-  if (ctx.mainnet) reasons.push("LUKSO Mainnet: a batch is never SAFE there (it may move real value)");
+  if (!ctx.testnet) reasons.push(ctx.mainnet ? "LUKSO Mainnet: a batch is never SAFE there (it may move real value)" : "not LUKSO Testnet: a batch is SAFE only there");
   const calls = built.call === "executeBatch" ? built.calls : built.entries.map(e => (e.kind === "execute" ? e.call : null));
   if (calls.length > 50) reasons.push("more than 50 calls");
   for (const [i, c] of calls.entries()) {

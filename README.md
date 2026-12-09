@@ -84,7 +84,8 @@ hidden files and other file types (403). Stop it with Ctrl+C.
   LUKSO Mainnet (any profile; there is no fixed test profile there). Add `?anyProfile=1` to allow another profile on
   Testnet, or another chain (a warning stays visible).
 - On **LUKSO Mainnet** a red "MAINNET — real funds/permissions" banner stays at the top. SAFE TO SIGN still only applies
-  to the disposable controllers; everything else is REJECT ONLY. K01/K03 (value transfers) are REJECT ONLY on Mainnet.
+  to the disposable controllers; everything else is REJECT ONLY. K01/K03 (value transfers) are SAFE only on LUKSO
+  Testnet; on Mainnet (and any other chain) they are REJECT ONLY.
   Nothing is ever sent automatically: every request needs a button press here and a confirmation in the wallet.
 - "Existing controller" scenarios target the controller chosen in the dropdown under the controller list. The default is
   index 0, never index 1 (index 1 is probably this device's own controller; only H04/H05 target it on purpose).
@@ -123,8 +124,10 @@ error, create a project at <https://cloud.reown.com> that allows `lukso-network.
   (SAFE only for keyless disposable controllers) and K01/K03 as REJECT ONLY. Reject everything that is not SAFE TO SIGN.
 - The addresses in the code are public addresses: the Testnet test profile, its controllers, and "disposable" controller
   addresses that nobody holds a key for. K01/K03 send tiny Testnet amounts to a fixed address.
-- Network: no analytics, no CDN. On page load and when the connect modal opens, the page loads only its own files. The
-  wallet does the rest:
+- Network: no analytics, no CDN. Page load contacts only the page's own origin. Opening the connect modal on a desktop
+  does too; on a phone the modal prepares a WalletConnect pairing as soon as it opens, so it already contacts
+  WalletConnect's relay and Verify service (below). A saved WalletConnect session reconnects to the relay on load.
+  The wallet does the rest:
   - UP extension / UP app in-app browser / injected wallet: every request goes to the wallet's injected provider.
   - WalletConnect: the page talks to WalletConnect's relay (`wss://relay.walletconnect.org`) and its Verify service
     (`verify.walletconnect.org`). Reads (`eth_call`, `eth_chainId`) over a WalletConnect session go to the chain's

@@ -202,7 +202,7 @@ function renderStatus() {
     h("div", { class: "kv" }, h("span", {}, "Profile"), h("code", {}, state.account ? checksum(state.account) : "not connected")),
     h("div", { class: "kv" }, h("span", {}, "Chain"), h("code", {}, state.chainId ? `${state.chainId} (${parseInt(state.chainId, 16)})` : "—"), badge),
     state.owner ? h("div", { class: "kv" }, h("span", {}, "Owner (KeyManager)"), h("code", {}, checksum(state.owner)),
-      L.sameAddress(state.owner, L.TEST_PROFILE.keyManager) ? h("span", { class: "net net-ok" }, "expected") : h("span", { class: "net net-warn" }, "not the test KM")) : null,
+      L.sameAddress(state.owner, L.TEST_PROFILE.keyManager) ? h("span", { class: "net net-ok" }, "expected") : h("span", { class: "net net-warn" }, "not the test KM")) : "",
   );
   if (!state.provider) box.append(h("div", { class: "banner banner-bad" }, "No injected provider found. Open this page in the Universal Profile app's in-app browser (window.lukso)."));
   if (state.blockReasons.length && state.account) {

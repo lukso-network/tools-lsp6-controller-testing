@@ -368,7 +368,9 @@ function renderCard(s) {
     : h("span", { class: `badge ${s.kind === SAFE ? "badge-safe" : s.kind === REJECT ? "badge-reject" : "badge-dyn"}` }, KIND_LABEL[s.kind]);
   const pending = state.pending.has(s.id);
   const canSend = !!b?.available && !state.blocked && !pending;
-  card.replaceChildren(
+  // replaceChildren() neither flattens arrays nor skips null (it would print
+  // "null" / "[object HTMLParagraphElement]"), so normalise the list first.
+  const parts = [
     h("header", { class: "card-head" }, h("span", { class: "sid" }, s.id), badge),
     h("h3", {}, s.title),
     h("p", { class: "desc" }, s.description),
@@ -379,7 +381,9 @@ function renderCard(s) {
     h("button", { class: `send ${safety === SAFE ? "send-safe" : "send-reject"}`, disabled: canSend ? null : "disabled", onclick: () => send(s.id) },
       pending ? "Waiting for the app…" : `Send ${s.id}`),
     resultView(s.id),
-    rawView(s, b));
+    rawView(s, b),
+  ];
+  card.replaceChildren(...parts.flat().filter(c => c !== null && c !== undefined && c !== false));
 }
 
 // ---------------------------------------------------------------------------

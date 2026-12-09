@@ -5,6 +5,9 @@
 //
 // 1. Verifies the constants copied into lsp6.js against @lukso/lsp6-contracts,
 //    @lukso/lsp-smart-contracts, @erc725/erc725.js and ethers.
+// (after 6.) Checks the generic permission editor (editor.js: bits, presets,
+//    value parsing, request builder) and the LUKSO Mainnet rules (K01/K03
+//    never SAFE there) without any network.
 // 2. Builds EVERY scenario against several mocked profile states (the two
 //    real controllers of the test profile, plus states with the disposable
 //    controllers present), ABI-decodes the calldata with ethers and verifies
@@ -22,6 +25,7 @@ import * as PKG6 from "@lukso/lsp6-contracts";
 import { INTERFACE_IDS as PKG_IIDS, LSP1_TYPE_IDS as PKG_LSP1, ERC725YDataKeys as PKG_KEYS } from "@lukso/lsp-smart-contracts";
 import * as L from "./lsp6.js";
 import * as C from "./catalog.js";
+import * as E from "./editor.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const failures = [];
@@ -63,6 +67,18 @@ for (const [name, { seed, address }] of Object.entries(L.DEMO_ADDRESSES)) {
   eq(address, lc("0x" + ethers.keccak256(ethers.toUtf8Bytes(seed)).slice(-40)), `demo address ${name}`);
 }
 eq(L.ARRAY_LENGTH_KEY, ethers.keccak256(ethers.toUtf8Bytes("AddressPermissions[]")), "AddressPermissions[] = keccak");
+// Named bits beyond the LSP6 package (ERC4337_PERMISSION) vs erc725.js.
+{
+  const erc725Names = Object.keys(ERC725.decodePermissions(ethers.ZeroHash)).filter(n => n !== "ALL_PERMISSIONS");
+  eq(L.NAMED_PERMISSION_NAMES, erc725Names, "NAMED_PERMISSIONS names/order = erc725.js permissions");
+  for (const [name, value] of Object.entries(L.NAMED_PERMISSIONS)) eq(value, lc(ERC725.encodePermissions({ [name]: true })), `${name} vs erc725.js`);
+  eq(L.EXTRA_PERMISSIONS.ERC4337_PERMISSION, lc(ERC725.encodePermissions({ ERC4337_PERMISSION: true })), "ERC4337_PERMISSION = 0x800000 (erc725.js)");
+  eq(Object.keys(L.NAMED_PERMISSIONS).filter(n => !(n in PKG6.PERMISSIONS)), ["ERC4337_PERMISSION"], "only ERC4337_PERMISSION is added to the LSP6 package's bits");
+}
+eq(L.networkOf("0x2a")?.decimal, 42, "networkOf(0x2a)");
+eq(L.networkOf("0x1069")?.decimal, 4201, "networkOf(0x1069)");
+eq(L.MAINNET_CHAIN_ID, ethers.toQuantity(42), "MAINNET_CHAIN_ID = 42");
+eq(L.TESTNET_CHAIN_ID, ethers.toQuantity(4201), "TESTNET_CHAIN_ID = 4201");
 
 // Key builders vs erc725.js
 const C0 = "0x7870c5b8bc9572a8001c3f96f7ff59961b23500d";
@@ -690,6 +706,149 @@ for (const s of C.SCENARIOS) {
 }
 
 // ---------------------------------------------------------------------------
+// 6b. Generic permission editor (editor.js)
+// ---------------------------------------------------------------------------
+
+const editorChecksStart = checks;
+{
+  // Independent model: erc725.js decode/encode for the named bits, bigint for bit 30.
+  const B30 = 1n << 30n;
+  const decode = bits => ERC725.decodePermissions(permHex(bits & ~B30));
+  const encode = obj => {
+    const o = { ...obj };
+    delete o.ALL_PERMISSIONS;
+    return BigInt(ERC725.encodePermissions(o));
+  };
+  const expectPreset = {
+    "call-to-super": d => ({ ...d, CALL: false, SUPER_CALL: true }),
+    "super-to-call": d => ({ ...d, SUPER_CALL: false, CALL: true }),
+    "tv-to-super": d => ({ ...d, TRANSFERVALUE: false, SUPER_TRANSFERVALUE: true }),
+    "super-to-tv": d => ({ ...d, SUPER_TRANSFERVALUE: false, TRANSFERVALUE: true }),
+    "swap-four": d => ({ ...d, CALL: d.SUPER_CALL, SUPER_CALL: d.CALL, TRANSFERVALUE: d.SUPER_TRANSFERVALUE, SUPER_TRANSFERVALUE: d.TRANSFERVALUE }),
+    "drop-call": d => ({ ...d, CALL: false, SUPER_CALL: false }),
+    "toggle-4337": d => ({ ...d, ERC4337_PERMISSION: !d.ERC4337_PERMISSION }),
+    "toggle-unnamed": d => d,
+    unchanged: d => d,
+  };
+  eq(E.PRESETS.map(p => p.id), Object.keys(expectPreset), "editor presets (ids, order)");
+  const ERC4337 = BigInt(ERC725.encodePermissions({ ERC4337_PERMISSION: true }));
+  const VALUES = [0n, C0_PERMS, C1_PERMS, P("CALL", "TRANSFERVALUE"), P("SUPER_CALL", "SUPER_TRANSFERVALUE"), P("CALL", "SUPER_CALL"),
+    ALL23, ALL23 | ERC4337 | B30, P("SIGN") | B30, ERC4337];
+  for (const v of VALUES) {
+    for (const [id, f] of Object.entries(expectPreset)) {
+      const named = encode(f(decode(v)));
+      const unnamed = id === "toggle-unnamed" ? (v & B30) ^ B30 : v & B30;
+      eq(E.applyPreset(id, v), named | unnamed, `preset ${id} on ${permHex(v)}`);
+    }
+  }
+  // Presets start from the on-chain value: applying two in a row does not stack.
+  eq(E.applyPreset("call-to-super", P("CALL")), P("SUPER_CALL"), "preset from on-chain value");
+  eq(E.applyPreset("swap-four", E.applyPreset("swap-four", C1_PERMS)), C1_PERMS, "swap-four is its own inverse");
+
+  // One checkbox per bit: 24 named (23 LSP6 + ERC4337_PERMISSION) + unnamed bit 30, unique, in bit order.
+  eq(E.EDITOR_BITS.length, 25, "editor has 25 checkboxes");
+  eq(E.EDITOR_BITS.map(b => b.mask), [...[...PNAMES.map(n => BigInt(PKG6.PERMISSIONS[n])), ERC4337, B30]].sort((a, b) => (a < b ? -1 : 1)), "editor bits = LSP6 bits + ERC4337 + bit 30");
+  ok(E.EDITOR_BITS.some(b => b.label === "(unnamed bit 30)"), "editor labels the unnamed bit 30");
+  eq(E.EDITOR_BITS.reduce((acc, b) => E.toggleBit(acc, b.mask), 0n), ALL23 | ERC4337 | B30, "toggling every checkbox sets every bit");
+
+  // describeBits names named and unnamed bits
+  eq(E.describeBits(P("CALL") | ERC4337 | B30 | (1n << 200n)), { names: ["CALL", "ERC4337_PERMISSION"], unnamed: ["bit 30", "bit 200"], text: "CALL, ERC4337_PERMISSION, (unnamed bit 30), (unnamed bit 200)" }, "describeBits");
+  eq(E.describeBits(0n).text, "none", "describeBits(0)");
+
+  // parsePermissionValue
+  eq(E.parsePermissionValue("0x"), { raw: "0x", bits: 0n, wellFormed: true, empty: true, problem: null }, "parse empty");
+  eq(E.parsePermissionValue(undefined).empty, true, "parse undefined");
+  eq(E.parsePermissionValue(permHex(C1_PERMS).toUpperCase().replace("0X", "0x")).bits, C1_PERMS, "parse 32 bytes (any case)");
+  const short = E.parsePermissionValue("0x0400");
+  eq([short.bits, short.wellFormed], [P("SUPER_CALL"), false], "parse 2-byte value (left-padded, flagged)");
+  const long = E.parsePermissionValue("0x" + "11".repeat(33));
+  eq([long.bits, long.wellFormed], [0n, false], "parse 33-byte value (ignored, flagged)");
+  eq(E.parsePermissionValue("0xzz").wellFormed, false, "parse non-hex");
+
+  // buildPermissionRequest: ABI-decoded with ethers and compared with independently built keys/values.
+  const RANDOM = "0x" + "a1".repeat(20);
+  const iface = new ethers.Interface(["function setData(bytes32 dataKey, bytes dataValue)", "function setDataBatch(bytes32[] dataKeys, bytes[] dataValues)"]);
+  const decoded = b => {
+    const tx = iface.parseTransaction({ data: b.tx.data });
+    return tx.name === "setData" ? { call: "setData", kv: [[lc(tx.args[0]), lc(tx.args[1])]] } : { call: "setDataBatch", kv: tx.args[0].map((k, i) => [lc(k), lc(tx.args[1][i])]) };
+  };
+  const cases = [
+    // [name, fixture, chainId, input, expected call, expected kv, safety]
+    ["existing controller C0", FIXTURES[0], undefined, { address: C0, bits: C0_PERMS | P("CALL") }, "setData", [[K.perm(C0), lc(permHex(C0_PERMS | P("CALL")))]], C.REJECT],
+    ["existing controller C1, add flag ignored", FIXTURES[0], undefined, { address: C1, bits: 0n, addAsController: true }, "setData", [[K.perm(C1), lc(permHex(0n))]], C.REJECT],
+    ["disposable-1 not listed, add", FIXTURES[0], undefined, { address: D1, bits: P("SIGN"), addAsController: true }, "setDataBatch",
+      [[lc(K.len), lc(ethers.toBeHex(3, 16))], [K.idx(2), D1], [K.perm(D1), lc(permHex(P("SIGN")))]], C.SAFE],
+    ["disposable-1 not listed, no add", FIXTURES[0], undefined, { address: D1, bits: P("SIGN") }, "setData", [[K.perm(D1), lc(permHex(P("SIGN")))]], C.SAFE],
+    ["disposable-1 listed, add flag ignored", FIXTURES[1], undefined, { address: D1, bits: P("SIGN", "CALL"), addAsController: true }, "setData", [[K.perm(D1), lc(permHex(P("SIGN", "CALL")))]], C.SAFE],
+    ["disposable-2 in full fixture (index 3)", FIXTURES[2], undefined, { address: D2, bits: ERC4337 | B30 }, "setData", [[K.perm(D2), lc(permHex(ERC4337 | B30))]], C.SAFE],
+    ["random address, add", FIXTURES[2], undefined, { address: RANDOM, bits: P("CALL"), addAsController: true }, "setDataBatch",
+      [[lc(K.len), lc(ethers.toBeHex(5, 16))], [K.idx(4), RANDOM], [K.perm(RANDOM), lc(permHex(P("CALL")))]], C.REJECT],
+    ["random address, no add", FIXTURES[0], undefined, { address: RANDOM.toUpperCase().replace("0X", "0x"), bits: P("CALL") }, "setData", [[K.perm(RANDOM), lc(permHex(P("CALL")))]], C.REJECT],
+    ["mainnet: disposable-1 still SAFE", FIXTURES[0], "0x2a", { address: D1, bits: P("SIGN"), addAsController: true }, "setDataBatch",
+      [[lc(K.len), lc(ethers.toBeHex(3, 16))], [K.idx(2), D1], [K.perm(D1), lc(permHex(P("SIGN")))]], C.SAFE],
+    ["mainnet: existing controller REJECT", FIXTURES[0], "0x2a", { address: C1, bits: C1_PERMS ^ P("CALL", "SUPER_CALL") }, "setData", [[K.perm(C1), lc(permHex(C1_PERMS ^ P("CALL", "SUPER_CALL")))]], C.REJECT],
+    ["profile itself", FIXTURES[0], undefined, { address: UP, bits: P("SIGN") }, "setData", [[K.perm(UP), lc(permHex(P("SIGN")))]], C.REJECT],
+  ];
+  for (const [name, f, chainId, input, call, kv, safety] of cases) {
+    const ctx = C.makeContext({ upAddress: UP, chainId, kv: f.kv });
+    const b = E.buildPermissionRequest(ctx, input);
+    if (!ok(b.available, `editor ${name}: available`)) continue;
+    eq(b.call, call, `editor ${name}: call`);
+    eq(b.safety, safety, `editor ${name}: safety`);
+    eq(decoded(b), { call, kv }, `editor ${name}: decoded calldata`);
+    eq(b.writes.map(w => [w.key, w.value]), kv, `editor ${name}: writes`);
+    eq([lc(b.tx.from), lc(b.tx.to)], [UP, UP], `editor ${name}: from = to = profile`);
+    const after = L.applyWrites(f.kv, b.writes);
+    const arrayProblems = kvs => L.consistencyProblems(kvs, [D1, D2, RANDOM]).filter(p => p.code.startsWith("array")).length;
+    ok(arrayProblems(after) <= arrayProblems(f.kv), `editor ${name}: AddressPermissions[] stays consistent`);
+    // The non-target controllers never change.
+    for (const a of [C0, C1, D1, D2].filter(a => a !== lc(input.address))) {
+      eq([after[K.perm(a)], after[K.calls(a)], after[K.data(a)]], [f.kv[K.perm(a)], f.kv[K.calls(a)], f.kv[K.data(a)]], `editor ${name}: ${a.slice(0, 8)} unchanged`);
+    }
+  }
+  // no-op detection, unavailable inputs
+  const base = C.makeContext({ upAddress: UP, kv: FIXTURES[0].kv });
+  ok(E.buildPermissionRequest(base, { address: C0, bits: C0_PERMS }).noop, "editor: unchanged value is flagged as no-op");
+  ok(!E.buildPermissionRequest(base, { address: C0, bits: C0_PERMS | P("CALL") }).noop, "editor: changed value is not a no-op");
+  eq(E.buildPermissionRequest(base, { address: "0x1234", bits: 0n }).available, false, "editor: invalid address unavailable");
+  eq(E.buildPermissionRequest(null, { address: C0, bits: 0n }).available, false, "editor: no context unavailable");
+  eq(E.buildPermissionRequest(base, { address: C0, bits: -1n }).available, false, "editor: negative value unavailable");
+  eq(E.buildPermissionRequest(base, { address: C0, bits: 1n << 256n }).available, false, "editor: > 256 bits unavailable");
+  eq(E.editorTarget(base, C1), { address: C1, index: 1, listed: true, disposable: false, isProfile: false, onchain: E.parsePermissionValue(permHex(C1_PERMS)) }, "editorTarget(C1)");
+  eq(E.editorTarget(base, D1).listed, false, "editorTarget(D1) not listed in base");
+}
+const editorChecks = checks - editorChecksStart;
+
+// ---------------------------------------------------------------------------
+// 6c. LUKSO Mainnet: K01/K03 move value, so they are never SAFE there
+// ---------------------------------------------------------------------------
+
+const mainnetChecksStart = checks;
+for (const f of FIXTURES) {
+  const kv = { ...f.kv, [KEY_LSP3]: LSP3_VALUE };
+  const mainnet = C.makeContext({ upAddress: UP, chainId: "0x2a", kv, lsp7Token: LSP7_T });
+  const testnet = C.makeContext({ upAddress: UP, chainId: "0x1069", kv, lsp7Token: LSP7_T });
+  eq([mainnet.mainnet, testnet.mainnet], [true, false], `ctx.mainnet (${f.name})`);
+  for (const id of ["K01", "K03"]) {
+    const m = C.buildScenario(C.scenarioById(id), mainnet);
+    const t = C.buildScenario(C.scenarioById(id), testnet);
+    eq([m.available, m.safety], [true, C.REJECT], `${id} REJECT ONLY on mainnet (${f.name})`);
+    ok(m.notes.some(n => /MAINNET/.test(n)), `${id} carries the mainnet note (${f.name})`);
+    eq(t.safety, C.SAFE, `${id} SAFE on testnet (${f.name})`);
+    // Even a batch that claims SAFE is not SAFE on mainnet.
+    eq(C.verifySafe(mainnet, { ...t }).safe, false, `${id}: verifySafe rejects batches on mainnet (${f.name})`);
+    eq(m.tx.data, t.tx.data, `${id} calldata identical on both chains (${f.name})`);
+  }
+  // Everything else classifies the same on both chains (SAFE only for disposable controllers).
+  for (const s of C.SCENARIOS.filter(s => !["K01", "K03"].includes(s.id))) {
+    const m = C.buildScenario(s, mainnet);
+    const t = C.buildScenario(s, testnet);
+    eq([m.available, m.safety], [t.available, t.safety], `${s.id} same availability/safety on mainnet (${f.name})`);
+  }
+}
+const mainnetChecks = checks - mainnetChecksStart;
+
+// ---------------------------------------------------------------------------
 // 7. Docs list every scenario
 // ---------------------------------------------------------------------------
 
@@ -706,6 +865,7 @@ ok(existsSync(path.join(HERE, "README.md")), "README.md exists");
 
 const pad = (s, n) => String(s).padEnd(n);
 console.log(`\nConstants: ${constantChecks} checks against @lukso/lsp6-contracts, @lukso/lsp-smart-contracts, @erc725/erc725.js, ethers`);
+console.log(`Permission editor: ${editorChecks} checks; mainnet rules: ${mainnetChecks} checks`);
 console.log(`Fixtures: ${FIXTURES.map(f => f.name).join(", ")}\n`);
 console.log(`${pad("ID", 5)}${pad("call", 19)}${pad("#w", 4)}${pad("safety", 13)}${pad("built in", 30)}${pad("unavailable in", 30)}result`);
 console.log("-".repeat(108));

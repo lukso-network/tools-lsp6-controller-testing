@@ -151,6 +151,14 @@ export const TEST_PROFILE = {
   keyManager: "0x5756a334c87a27a08757a9dc725601d5f0b2eb89",
 };
 export const MAINNET_CHAIN_ID = "0x2a";
+export const TESTNET_CHAIN_ID = TEST_PROFILE.chainId;
+/** The two networks the page knows (network switch, guard, banner). */
+export const NETWORKS = [
+  { chainId: TESTNET_CHAIN_ID, decimal: 4201, name: "LUKSO Testnet" },
+  { chainId: MAINNET_CHAIN_ID, decimal: 42, name: "LUKSO Mainnet" },
+];
+export const networkOf = chainId => NETWORKS.find(n => n.chainId === lc(chainId ?? "")) ?? null;
+export const isMainnet = chainId => !!chainId && lc(chainId) === MAINNET_CHAIN_ID;
 
 // ---------------------------------------------------------------------------
 // Hex helpers
@@ -189,6 +197,22 @@ export const permissionsHex = bits => uintHex(bits, 32);
 export const permissionsFromHex = v => (isEmpty(v) ? 0n : BigInt(v));
 export const permissionNames = bits => PERMISSION_NAMES.filter(n => (bits & bit(n)) !== 0n);
 export const unknownPermissionBits = bits => bits & ~ALL_23_BITS;
+
+/**
+ * Permission bits newer than @lukso/lsp6-contracts 0.15.5. Copied from
+ * @erc725/erc725.js (LSP6 permissions, v0.28.2); check.mjs compares them.
+ * Kept out of PERMISSIONS so the scenario catalog stays on the 23 bits of the
+ * installed LSP6 package.
+ */
+export const EXTRA_PERMISSIONS = {
+  ERC4337_PERMISSION: "0x0000000000000000000000000000000000000000000000000000000000800000",
+};
+/** Every named bit the page displays: the 23 LSP6 bits plus EXTRA_PERMISSIONS. */
+export const NAMED_PERMISSIONS = { ...PERMISSIONS, ...EXTRA_PERMISSIONS };
+export const NAMED_PERMISSION_NAMES = Object.keys(NAMED_PERMISSIONS);
+export const ALL_NAMED_BITS = NAMED_PERMISSION_NAMES.reduce((acc, name) => acc | BigInt(NAMED_PERMISSIONS[name]), 0n);
+export const namedPermissionNames = bits => NAMED_PERMISSION_NAMES.filter(n => (bits & BigInt(NAMED_PERMISSIONS[n])) !== 0n);
+export const unnamedPermissionBits = bits => bits & ~ALL_NAMED_BITS;
 
 // ---------------------------------------------------------------------------
 // Data keys

@@ -8,6 +8,9 @@
 </head>
 <body>
   <header class="topbar">
+    <div id="mainnet-banner" class="mainnet-banner" role="alert" hidden>
+      <strong>MAINNET — real funds/permissions.</strong> Only disposable-controller requests are SAFE TO SIGN; reject everything else.
+    </div>
     <div class="topbar-row">
       <strong>LSP6 controller tx playground</strong>
       <span id="scenario-count" class="muted"></span>
@@ -27,7 +30,37 @@
         <button id="connect" class="primary">Connect</button>
         <button id="refresh">Re-read state</button>
       </div>
+      <div class="buttons buttons-small">
+        <button id="connect-injected" hidden>Use injected provider</button>
+        <button id="disconnect" hidden>Disconnect</button>
+      </div>
+      <div id="connect-msg" class="muted small"></div>
+      <div class="network-switch" role="group" aria-label="Network">
+        <span class="muted">Network</span>
+        <button id="net-testnet" data-chain="0x1069">LUKSO Testnet (4201)</button>
+        <button id="net-mainnet" data-chain="0x2a">LUKSO Mainnet (42)</button>
+      </div>
+      <div id="network-msg" class="small"></div>
       <div id="status"></div>
+    </section>
+
+    <section class="panel editor" id="editor">
+      <div class="editor-head">
+        <h2>Requested permissions</h2>
+        <span id="editor-badge" class="badge badge-reject">REJECT ONLY · for screen testing</span>
+      </div>
+      <p class="muted small">Set any <code>AddressPermissions:Permissions:&lt;address&gt;</code> value for any controller and send it as
+        <code>setData</code> from the connected profile. Only the disposable controllers are SAFE TO SIGN; for every other address
+        look at the confirmation screen and <strong>reject it</strong>.</p>
+      <label class="field">
+        <span>Controller address</span>
+        <input id="editor-address" type="text" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="0x… (any address)">
+      </label>
+      <label class="field">
+        <span>Quick pick (live controllers)</span>
+        <select id="editor-pick"><option value="">— connect to list the controllers —</option></select>
+      </label>
+      <div id="editor-body"></div>
     </section>
 
     <section class="panel">

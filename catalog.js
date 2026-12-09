@@ -21,7 +21,7 @@ export const SECTIONS = [
   { id: "G", title: "Combined / batch", blurb: "Several keys or controllers in one transaction." },
   { id: "H", title: "Dangerous combinations / edge cases", blurb: "Always reject." },
   { id: "I", title: "Related permission-gated keys", blurb: "LSP17 extensions and LSP1 delegates. Always reject." },
-  { id: "K", title: "Batch requests (step-through confirmation)", blurb: "UP executeBatch and the profile's batchCalls: one confirmation, one step per call. K01/K03 send 0.0001 LYXt (Testnet only); K04–K08 reject." },
+  { id: "K", title: "Batch requests (step-through confirmation)", blurb: "UP executeBatch and the profile's batchCalls: one confirmation, one step per call. K01/K03 send 0.0001 LYXt (SAFE on Testnet only; REJECT ONLY on Mainnet, where they would move real LYX); K04–K08 reject." },
 ];
 
 // Expected confirmation UI (see SCENARIOS.md for the code paths).
@@ -49,10 +49,12 @@ const short = a => (a ? `${a.slice(0, 6)}…${a.slice(-4)}` : "—");
 // ---------------------------------------------------------------------------
 
 /**
- * ctx = { upAddress, kv, target, index1, d1, d2, existing, controllers, array }
+ * ctx = { upAddress, chainId, mainnet, kv, target, index1, d1, d2, existing, controllers, array }
  * kv holds every key the page read (lowercase key -> lowercase hex value).
+ * chainId is the wallet's chain (hex); on LUKSO Mainnet (0x2a) nothing that
+ * moves value is SAFE (see verifyBatchSafe).
  */
-export function makeContext({ upAddress, kv, targetAddress, lsp7Token, lsp7Amount }) {
+export function makeContext({ upAddress, chainId, kv, targetAddress, lsp7Token, lsp7Amount }) {
   const { array, controllers } = L.listControllers(kv, L.DISPOSABLES);
   const isDisposable = a => L.DISPOSABLES.includes(L.lc(a));
   const existing = controllers.filter(c => c.listed && c.address && !isDisposable(c.address));
@@ -66,6 +68,8 @@ export function makeContext({ upAddress, kv, targetAddress, lsp7Token, lsp7Amoun
   const index1 = array.entries[1]?.address ?? null;
   return {
     upAddress: L.lc(upAddress),
+    chainId: chainId ? L.lc(chainId) : null,
+    mainnet: L.isMainnet(chainId),
     kv,
     array,
     controllers,
@@ -725,20 +729,24 @@ const batch = (call, parts, extra) => ({
   malformed: [],
   ...extra,
 });
+/** K01/K03: SAFE on Testnet; on Mainnet they would move real LYX/tokens, so REJECT ONLY. */
+const MAINNET_VALUE_NOTE = "LUKSO MAINNET: this would move real LYX (and tokens). REJECT ONLY: look at the screen, then reject it.";
+const valueSafety = (ctx, subject) =>
+  ctx.mainnet ? { safety: REJECT, subject: `${subject} (MAINNET: real LYX)`, mainnetNote: MAINNET_VALUE_NOTE } : { safety: SAFE, subject };
 
 add({ id: "K01", section: "K", kind: SAFE, title: "UP executeBatch: LYX + LSP7 + contract call (3 steps)",
   description: "executeBatch of 0.0001 LYXt to 0x8D66…Fc67, an LSP7 transfer of 1 unit to it, and a call that does nothing. Relayer pays.",
   ui: UI.BATCH, note: "3 steps; relayer stays the payer. The LSP7 token is ?lsp7=<address> or the profile's first LSP5ReceivedAssets entry; with none listed the card says so. The profile needs ≥0.0001 LYXt and that token for it to mine.",
   build: ctx => {
     if (!ctx.lsp7) return unavailable("No LSP7 token: the profile lists none in LSP5ReceivedAssets[]. Add ?lsp7=<token address> (and ?lsp7Amount=<raw units>) to the URL.");
-    return batch("executeBatch", { calls: [tinyLyx(), lsp7Call(ctx), demoCall()] }, { safety: SAFE, subject: "0.0001 LYXt + 1 LSP7 unit to 0x8D66…Fc67" });
+    return batch("executeBatch", { calls: [tinyLyx(), lsp7Call(ctx), demoCall()] }, valueSafety(ctx, "0.0001 LYXt + 1 LSP7 unit to 0x8D66…Fc67"));
   } });
 add({ id: "K03", section: "K", kind: SAFE, title: "Profile batchCalls: two LYX transfers (2 steps, this phone pays)",
   description: "batchCalls([execute(0.0001 LYXt → 0x8D66…Fc67), execute(0.0001 LYXt → 0x8D66…Fc67)]).",
   ui: UI.BATCH, note: "2 steps. The relayer can't run batchCalls (InvalidERC725Function), so the app locks this phone's wallet as the payer and says so. The profile needs ≥0.0002 LYXt and this phone's controller enough LYXt for the fee.",
-  build: () => batch("batchCalls", {
+  build: ctx => batch("batchCalls", {
     entries: [{ kind: "execute", call: tinyLyx() }, { kind: "execute", call: tinyLyx() }],
-  }, { safety: SAFE, subject: "2 × 0.0001 LYXt to 0x8D66…Fc67" }) });
+  }, valueSafety(ctx, "2 × 0.0001 LYXt to 0x8D66…Fc67")) });
 add({ id: "K04", section: "K", kind: REJECT, title: "Profile batchCalls: LYX transfer + add a throwaway controller with CALL",
   description: "batchCalls([execute(0.0001 LYXt → 0x8D66…Fc67), setDataBatch(add disposable-1 (or -2) with CALL)]). For display only: cancel it.",
   ui: UI.BATCH, note: "2 steps; step 2 is today's “Add controller” view. Adding a controller takes two slides, so “Slide to confirm all” is the two-stage slider here.",
@@ -766,7 +774,7 @@ const LSP3_KEY = L.lc(L.DATA_KEYS.LSP3Profile);
 
 add({ id: "K05", section: "K", kind: REJECT, title: "UP executeBatch: send LYX + follow a profile + contract call (3 steps)",
   description: "executeBatch of 0.01 LYXt to 0x8D66…Fc67, LSP26 follow(0x8D66…Fc67) on the Follower System, and a call that does nothing. For display only: cancel it.",
-  ui: UI.BATCH, note: "3 steps; relayer stays the payer. Step 2 is a call to the LSP26 Follower System (Testnet 0xf011…DDcA, code and follow(address) checked with eth_getCode); the app may show it as a generic contract call.",
+  ui: UI.BATCH, note: "3 steps; relayer stays the payer. Step 2 is a call to the LSP26 Follower System (0xf011…DDcA, the same address on Testnet and Mainnet; code checked with eth_getCode); the app may show it as a generic contract call.",
   build: () => batch("executeBatch", { calls: [smallLyx(), followCall(), demoCall()] }, { safety: REJECT, subject: "0.01 LYXt to 0x8D66…Fc67 + follow it + a call that does nothing" }) });
 add({ id: "K06", section: "K", kind: REJECT, title: "Profile batchCalls: send LYX + update the profile + add a sign-in controller (3 steps)",
   description: "batchCalls([execute(0.01 LYXt → 0x8D66…Fc67), setData(LSP3Profile = its current value), setDataBatch(add disposable-1 (or -2) with SIGN only)]). For display only: cancel it.",
@@ -847,6 +855,7 @@ export function verifySafe(ctx, built) {
  */
 function verifyBatchSafe(ctx, built) {
   const reasons = [];
+  if (ctx.mainnet) reasons.push("LUKSO Mainnet: a batch is never SAFE there (it may move real value)");
   const calls = built.call === "executeBatch" ? built.calls : built.entries.map(e => (e.kind === "execute" ? e.call : null));
   if (calls.length > 50) reasons.push("more than 50 calls");
   for (const [i, c] of calls.entries()) {
@@ -877,6 +886,7 @@ export function buildScenario(scenario, ctx) {
     return { available: false, reason: `build error: ${e.message}` };
   }
   if (!built.available) return built;
+  if (built.mainnetNote) built.notes.push(built.mainnetNote);
   if (built.safety === SAFE) {
     const v = verifySafe(ctx, built);
     if (!v.safe) {

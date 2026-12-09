@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>LSP6 controller transaction playground</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-row">
+      <strong>LSP6 controller tx playground</strong>
+      <span id="scenario-count" class="muted"></span>
+    </div>
+    <form id="jump-form" class="jump" autocomplete="off">
+      <input id="jump-input" type="text" inputmode="text" placeholder="Jump to ID, e.g. C07" aria-label="Scenario ID">
+      <button type="submit">Go</button>
+    </form>
+    <div id="jump-msg" class="muted small"></div>
+    <nav id="section-nav" class="section-nav"></nav>
+  </header>
+
+  <main>
+    <div id="selftest"></div>
+    <section class="panel">
+      <div class="buttons">
+        <button id="connect" class="primary">Connect</button>
+        <button id="refresh">Re-read state</button>
+      </div>
+      <div id="status"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Controllers (live)</h2>
+      <div id="controllers"></div>
+    </section>
+
+    <section class="panel legend">
+      <p><span class="badge badge-safe">SAFE TO SIGN</span> only touches the disposable controllers (addresses nobody holds a key for).</p>
+      <p><span class="badge badge-reject">REJECT ONLY</span> touches an existing controller or the profile itself: look at the confirmation window, then <strong>reject it in the app</strong>.</p>
+    </section>
+
+    <div id="scenarios"></div>
+  </main>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

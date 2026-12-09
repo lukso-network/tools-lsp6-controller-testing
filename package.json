@@ -1,0 +1,16 @@
+{
+  "name": "tools-lsp6-controller-testing",
+  "private": true,
+  "description": "LSP6 controller transaction playground: a static test dApp that makes a Universal Profile wallet show every controller/permission confirmation screen on LUKSO Testnet.",
+  "type": "module",
+  "scripts": {
+    "serve": "node serve.mjs",
+    "check": "node check.mjs"
+  },
+  "devDependencies": {
+    "@erc725/erc725.js": "0.28.2",
+    "@lukso/lsp-smart-contracts": "0.16.7",
+    "@lukso/lsp6-contracts": "0.15.5",
+    "ethers": "6.13.5"
+  }
+}

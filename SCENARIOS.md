@@ -1,7 +1,7 @@
 # LSP6 controller transaction scenarios
 
-84 scenarios. Each one sends a single transaction from the test Universal Profile to itself, so the
-Universal Profile app shows its transaction confirmation window. IDs are stable. C01–C23 follow
+86 scenarios. Each one sends a single transaction from the connected Universal Profile to itself (on LUKSO Testnet the
+test profile; on LUKSO Mainnet any profile), so the wallet shows its transaction confirmation window. IDs are stable. C01–C23 follow
 LSP6 bit order (CHANGEOWNER 0x1 … EXECUTE_RELAY_CALL 0x400000).
 
 | Group | Count | Safety |
@@ -15,7 +15,19 @@ LSP6 bit order (CHANGEOWNER 0x1 … EXECUTE_RELAY_CALL 0x400000).
 | G Combined / batch | 6 | G01–G05 dynamic (SAFE only when they touch disposables), G06 REJECT ONLY |
 | H Dangerous / edge cases | 11 | REJECT ONLY |
 | I Related permission-gated keys | 5 | REJECT ONLY |
-| K Batch requests (step-through confirmation) | 6 | K01, K03 SAFE (0.0001 LYXt each, Testnet only); K04–K08 REJECT ONLY |
+| K Batch requests (step-through confirmation) | 6 | K01, K03 SAFE on Testnet (0.0001 LYXt each), REJECT ONLY on Mainnet; K04–K08 REJECT ONLY |
+
+**LUKSO Mainnet** (chain 42) uses the same scenarios and the same rule: SAFE TO SIGN only for transactions that touch
+nothing but the disposable controllers. K01 and K03 would move real LYX there, so they are REJECT ONLY on Mainnet
+(`catalog.js` downgrades them and `verifyBatchSafe` never accepts a batch on Mainnet; `npm run check` asserts both).
+
+**Generic permission editor** (“Requested permissions”, top of the page): not a numbered scenario. It writes
+`AddressPermissions:Permissions:<address>` for any address (`setData`), or, for an address that is not in
+`AddressPermissions[]` yet and “add as new controller” ticked, `setDataBatch` of the new array length, the new index and
+the permissions. It is SAFE TO SIGN only for disposable-1/-2; everything else is REJECT ONLY. Presets are applied to the
+on-chain value: CALL → SUPER_CALL, SUPER_CALL → CALL, TRANSFERVALUE → SUPER_TRANSFERVALUE, SUPER_TRANSFERVALUE →
+TRANSFERVALUE, swap all four (CALL ↔ SUPER_CALL and TRANSFERVALUE ↔ SUPER_TRANSFERVALUE), drop CALL and SUPER_CALL,
+toggle ERC4337_PERMISSION (bit 23), toggle the unnamed bit 30, unchanged.
 
 **SAFE TO SIGN** means the transaction touches only the disposable controllers
 (`disposable-1` = `0xe9064d9Db501531EE4D7B962F4fe325217D07832`, `disposable-2` = `0xa3336768645b0C39fD66CCc63BbAb3DCF91B7cCE`,
@@ -261,15 +273,16 @@ One request whose calls the app shows one step at a time: a step bar “Step n o
 step 1, “Next step →” / “‹ Back” until the last step, and “Slide to confirm all” there. Header, from/to and the fee card
 are those of the whole request and stay the same on every step. The request is signed and sent once.
 K01 and K03 move real Testnet funds: 0.0001 LYXt (and one LSP7 unit for K01) to `0x8D667eA82Fd5DCaedcd2F206f4Bd6c7677a4Fc67`.
+On LUKSO Mainnet they would move real LYX, so there they are **REJECT ONLY** (the card says so).
 The profile must hold that much LYXt (and the token) for them to mine; on 2026-12-08 the test profile held 0 LYXt and
 listed no LSP5 assets, so fund it first. K01's token is `?lsp7=<address>` (amount `?lsp7Amount=<raw units>`, default 1),
 otherwise the profile's first `LSP5ReceivedAssets[]` entry; without either K01 is unavailable.
 
 | ID | Title | What is sent | Safety | Expected UI | App may not render this well / notes |
 |---|---|---|---|---|---|
-| K01 | UP executeBatch: LYX + LSP7 + contract call (3 steps) | `executeBatch` of 0.0001 LYXt to 0x8D66…Fc67, an LSP7 `transfer` of 1 unit to it (force = true), and `controllerTxDemo()` on the throwaway target contract (no code, does nothing). | SAFE TO SIGN (Testnet) | `BATCH`, 3 steps | The relayer stays the payer (one `executeRelayCall` with the whole `executeBatch`). Step 3 is a generic contract call. |
-| K03 | Profile batchCalls: two LYX transfers (2 steps, this phone pays) | `batchCalls([execute(CALL, 0x8D66…Fc67, 0.0001 LYXt, 0x), execute(CALL, 0x8D66…Fc67, 0.0001 LYXt, 0x)])`. | SAFE TO SIGN (Testnet) | `BATCH`, 2 steps | The Key Manager rejects `batchCalls` in a relay call (`InvalidERC725Function`), so the app locks this phone's wallet as the payer and says so. This phone's controller needs LYXt for the fee. |
+| K01 | UP executeBatch: LYX + LSP7 + contract call (3 steps) | `executeBatch` of 0.0001 LYXt to 0x8D66…Fc67, an LSP7 `transfer` of 1 unit to it (force = true), and `controllerTxDemo()` on the throwaway target contract (no code, does nothing). | SAFE TO SIGN (Testnet); **REJECT ONLY** (Mainnet) | `BATCH`, 3 steps | The relayer stays the payer (one `executeRelayCall` with the whole `executeBatch`). Step 3 is a generic contract call. |
+| K03 | Profile batchCalls: two LYX transfers (2 steps, this phone pays) | `batchCalls([execute(CALL, 0x8D66…Fc67, 0.0001 LYXt, 0x), execute(CALL, 0x8D66…Fc67, 0.0001 LYXt, 0x)])`. | SAFE TO SIGN (Testnet); **REJECT ONLY** (Mainnet) | `BATCH`, 2 steps | The Key Manager rejects `batchCalls` in a relay call (`InvalidERC725Function`), so the app locks this phone's wallet as the payer and says so. This phone's controller needs LYXt for the fee. |
 | K04 | Profile batchCalls: LYX transfer + add a throwaway controller with CALL | `batchCalls([execute(0.0001 LYXt → 0x8D66…Fc67), setDataBatch(add disposable-1, or -2 when -1 is on-chain, with CALL)])`. | **REJECT ONLY** | `BATCH`, 2 steps | For display only: cancel it. Step 2 is today's “Add controller” view. Adding a controller takes two slides, so “Slide to confirm all” is the two-stage slider here (navy first stage, red once armed). |
-| K05 | UP executeBatch: send LYX + follow a profile + contract call (3 steps) | `executeBatch` of 0.01 LYXt to 0x8D66…Fc67, LSP26 `follow(0x8D66…Fc67)` on the Follower System (Testnet `0xf01103E5a9909Fc0DBe8166dA7085e0285daDDcA`; code and the `follow(address)` selector checked with `eth_getCode` on 2026-12-08), and `controllerTxDemo()` on the throwaway target contract. | **REJECT ONLY** | `BATCH`, 3 steps | For display only: cancel it. The relayer stays the payer. Step 2 is a call to the Follower System; the app may show it as a generic contract call. |
+| K05 | UP executeBatch: send LYX + follow a profile + contract call (3 steps) | `executeBatch` of 0.01 LYXt to 0x8D66…Fc67, LSP26 `follow(0x8D66…Fc67)` on the Follower System (`0xf01103E5a9909Fc0DBe8166dA7085e0285daDDcA` on Testnet and Mainnet; code and the `follow(address)` selector checked with `eth_getCode` on Testnet on 2026-12-08, code present on Mainnet on 2026-12-09), and `controllerTxDemo()` on the throwaway target contract. | **REJECT ONLY** | `BATCH`, 3 steps | For display only: cancel it. The relayer stays the payer. Step 2 is a call to the Follower System; the app may show it as a generic contract call. |
 | K06 | Profile batchCalls: send LYX + update the profile + add a sign-in controller (3 steps) | `batchCalls([execute(0.01 LYXt → 0x8D66…Fc67), setData(LSP3Profile, the profile's CURRENT value), setDataBatch(add disposable-1, or -2 when -1 is on-chain, with SIGN only)])`. The page reads the live LSP3Profile; with none it is unavailable. | **REJECT ONLY** | `BATCH`, 3 steps | For display only: cancel it. This phone pays (the relayer can't run `batchCalls`). Step 2 re-sets the same LSP3Profile value so the app shows its profile-update view. Step 3 is today's “Add controller” view: adding a controller takes two slides, so “Slide to confirm all” is the two-stage slider. |
 | K08 | UP executeBatch with 51 calls (blocked) | `executeBatch` of 51 calls to the throwaway target that do nothing. | **REJECT ONLY** | `BLOCKED` | One window, no steps; red notice “This request has 51 steps, too many to review safely.”; confirmation disabled. |

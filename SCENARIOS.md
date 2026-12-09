@@ -1,7 +1,7 @@
 # LSP6 controller transaction scenarios
 
-86 scenarios. Each one sends a single transaction from the connected Universal Profile to itself (on LUKSO Testnet the
-test profile; on LUKSO Mainnet any profile), so the wallet shows its transaction confirmation window. IDs are stable. C01–C23 follow
+86 scenarios. Each one sends a single transaction from the connected Universal Profile to itself (any profile on LUKSO
+Testnet or Mainnet), so the wallet shows its transaction confirmation window. IDs are stable. C01–C23 follow
 LSP6 bit order (CHANGEOWNER 0x1 … EXECUTE_RELAY_CALL 0x400000).
 
 | Group | Count | Safety |

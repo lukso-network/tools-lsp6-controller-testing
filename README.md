@@ -17,8 +17,8 @@ confirmation screen, on LUKSO Testnet and on LUKSO Mainnet.
   link on a phone). "Use injected provider" is the plain fallback (`window.lukso` / `window.ethereum`).
 - **Network switch**: LUKSO Testnet (4201) / LUKSO Mainnet (42). It asks the wallet to switch
   (`wallet_switchEthereumChain`); if the wallet refuses, switch in the wallet itself.
-- Made for the LUKSO Testnet test profile `0x7F88f355fbDAF681C7B8341DFFD02375ab5A0ed2` (chain 4201 / `0x1069`); on
-  Mainnet any profile can be used. The page reads the controllers live (`getDataBatch` via `eth_call` through the
+- Works with **any** Universal Profile on LUKSO Testnet or Mainnet (it was first built around the Testnet profile
+  `0x7F88f355fbDAF681C7B8341DFFD02375ab5A0ed2`, which the self-check still uses as its mocked state). The page reads the controllers live (`getDataBatch` via `eth_call` through the
   connected provider) and computes every transaction from that state.
 - No build step for the site and no CDN. ethers v6.13.5 is bundled in `vendor/ethers.min.js` (MIT, see
   `vendor/ethers-LICENSE.md`); the connect modal in `vendor/up-modal.bundle.js` (see [Vendor bundle](#vendor-bundle)).
@@ -46,7 +46,7 @@ hidden files and other file types (403). Stop it with Ctrl+C.
 ## Open it in the iOS simulator
 
 1. Start the server (above). The iOS simulator shares the Mac's network, so the page is at `http://127.0.0.1:8740/`.
-2. In the Universal Profile app (dev client), select the test profile on **LUKSO Testnet**.
+2. In the Universal Profile app, select any profile on **LUKSO Testnet** (or Mainnet for the Mainnet screens).
 3. Open the in-app browser and enter `http://127.0.0.1:8740/` (for a direct link to one scenario: `http://127.0.0.1:8740/?s=C07`).
 4. Tap **Connect** (the connect modal shows "Login with your Universal Profile" inside the app) and approve the
    connection. The page shows the profile, the chain, the KeyManager (owner) and the live controller list with
@@ -80,9 +80,8 @@ hidden files and other file types (403). Stop it with Ctrl+C.
 
 ### Safety rails
 
-- Sending is disabled unless the wallet is on LUKSO Testnet **and** the connected profile is the test profile, or on
-  LUKSO Mainnet (any profile; there is no fixed test profile there). Add `?anyProfile=1` to allow another profile on
-  Testnet, or another chain (a warning stays visible).
+- Any connected profile can send on LUKSO Testnet or LUKSO Mainnet. Other chains are disabled unless you add
+  `?anyProfile=1` (a warning stays visible).
 - On **LUKSO Mainnet** a red "MAINNET — real funds/permissions" banner stays at the top. SAFE TO SIGN still only applies
   to the disposable controllers; everything else is REJECT ONLY. K01/K03 (value transfers) are SAFE only on LUKSO
   Testnet; on Mainnet (and any other chain) they are REJECT ONLY.
@@ -101,7 +100,7 @@ hidden files and other file types (403). Stop it with Ctrl+C.
 | Parameter | Effect |
 |---|---|
 | `?s=<ID>` | Scroll to and highlight a scenario, e.g. `?s=B03`. |
-| `?anyProfile=1` | On Testnet, allow a profile other than the test profile; also allow chains other than 4201/42. |
+| `?anyProfile=1` | Allow chains other than LUKSO Testnet (4201) and Mainnet (42). |
 | `?lsp7=<address>` | The LSP7 token K01 sends 1 unit of (default: the profile's first `LSP5ReceivedAssets[]` entry). |
 | `?lsp7Amount=<raw units>` | How many units K01 sends (default 1). |
 | `?wcProjectId=<32 hex>` | WalletConnect (Reown) project ID for this page load (see below). |
@@ -136,7 +135,7 @@ error, create a project at <https://cloud.reown.com> that allows `lukso-network.
     wallets" list (which would fetch a wallet directory) is turned off.
 - Results and the connection state are stored only in your browser's `localStorage`. On-chain values are rendered as
   text (no `innerHTML`).
-- Forks are welcome for testing other wallets; change `TEST_PROFILE` in `lsp6.js` to your own Testnet profile.
+- Forks are welcome for testing other wallets; connect any profile, no code change needed.
 
 ## Self-check
 

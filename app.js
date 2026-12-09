@@ -394,9 +394,8 @@ function renderNetwork() {
 // ---------------------------------------------------------------------------
 
 /**
- * When may the page send? Testnet: only the test profile (unless
- * ?anyProfile=1). Mainnet: any profile (no fixed test profile there), with the
- * red banner. Other chains: only with ?anyProfile=1.
+ * When may the page send? Any connected profile on LUKSO Testnet or LUKSO
+ * Mainnet (Mainnet with the red banner). Other chains: only with ?anyProfile=1.
  */
 function guardFor(account, chainId) {
   const hard = [];
@@ -406,9 +405,6 @@ function guardFor(account, chainId) {
   if (!state.provider) hard.push("No wallet provider.");
   if (!account) hard.push("Not connected.");
   else if (!chain) hard.push("The wallet did not report its chain.");
-  if (account && chain === L.TESTNET_CHAIN_ID && !L.sameAddress(account, L.TEST_PROFILE.address)) {
-    soft.push(`Connected profile is ${checksum(account)}, expected the test profile ${checksum(L.TEST_PROFILE.address)}.`);
-  }
   if (account && chain && !L.networkOf(chain)) soft.push(`Chain is ${chain} (${parseInt(chain, 16)}), expected LUKSO Testnet (4201) or LUKSO Mainnet (42).`);
   return {
     blocked: hard.length > 0 || (soft.length > 0 && !ANY_PROFILE),

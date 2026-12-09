@@ -1,0 +1,125 @@
+#!/usr/bin/env node
+// Builds vendor/up-modal.bundle.js: @lukso/up-modal (the LUKSO connect modal:
+// UP browser extension, UP mobile app in-app browser, WalletConnect) plus the
+// @wagmi/core actions and viem chains app.js uses, as ONE self-contained ES
+// module. The site has no build step and loads no CDN, so this file is
+// committed. Rebuild after changing the pinned versions in package.json:
+//
+//   npm install && npm run build:vendor
+//
+// Writes:
+//   vendor/up-modal.bundle.js           the bundle (minified, no source map)
+//   vendor/up-modal.bundle.LICENSES.md  license texts of every bundled package
+//
+// Lazily imported modules this page never runs are replaced with a stub that
+// throws if it is ever called (keeps the bundle at ~2.4 MB instead of ~6 MB):
+// - the SDKs of the other @wagmi/connectors wallets (MetaMask SDK, Coinbase,
+//   Base Account, Porto, Safe): the page only creates walletConnect() and
+//   injected();
+// - @reown/appkit/core: WalletConnect's own QR modal, only loaded with
+//   showQrModal: true. up-modal draws its own QR code (showQrModal: false).
+
+import { build } from "esbuild";
+import { readFileSync, writeFileSync, existsSync, readdirSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const ENTRY = path.join(ROOT, "scripts", "up-modal-entry.mjs");
+const OUT = path.join(ROOT, "vendor", "up-modal.bundle.js");
+const LICENSES = path.join(ROOT, "vendor", "up-modal.bundle.LICENSES.md");
+
+const STUBBED = [
+  "@metamask/sdk",
+  "@coinbase/wallet-sdk",
+  "@base-org/account",
+  "porto",
+  "porto/internal",
+  "@safe-global/safe-apps-sdk",
+  "@safe-global/safe-apps-provider",
+  "@reown/appkit/core",
+];
+
+const stubPlugin = {
+  name: "stub-unused-wallet-sdks",
+  setup(b) {
+    const filter = new RegExp(`^(${STUBBED.map(s => s.replace(/[/.]/g, "\\$&")).join("|")})$`);
+    b.onResolve({ filter }, args => ({ path: args.path, namespace: "stub" }));
+    b.onLoad({ filter: /.*/, namespace: "stub" }, args => ({
+      contents: `throw new Error(${JSON.stringify(`${args.path} is not bundled in this page`)});`,
+      loader: "js",
+    }));
+  },
+};
+
+// up-modal's own default WalletConnect project ID ("LUKSO's default" in
+// setupLuksoConnector). app.js builds its own wagmi config, so the bundle
+// exports this value (read from the installed package, never typed by hand)
+// for app.js to use when config.js / ?wcProjectId= set none.
+const autoSetupSrc = readFileSync(path.join(ROOT, "node_modules", "@lukso", "up-modal", "src", "auto-setup.ts"), "utf8");
+const defaultProjectId = autoSetupSrc.match(/walletConnect:\s*\{[^}]*?projectId:\s*'([0-9a-f]{32})'/)?.[1];
+if (!defaultProjectId) throw new Error("Could not find up-modal's default WalletConnect projectId in src/auto-setup.ts");
+
+const pkgVersion = name => JSON.parse(readFileSync(path.join(ROOT, "node_modules", name, "package.json"), "utf8")).version;
+
+const result = await build({
+  entryPoints: [ENTRY],
+  outfile: OUT,
+  bundle: true,
+  format: "esm",
+  platform: "browser",
+  target: "es2020",
+  minify: true,
+  legalComments: "none",
+  metafile: true,
+  define: {
+    "process.env.NODE_ENV": '"production"',
+    global: "globalThis",
+    __UP_MODAL_DEFAULT_WC_PROJECT_ID__: JSON.stringify(defaultProjectId),
+  },
+  plugins: [stubPlugin],
+  banner: {
+    js: `/* vendor/up-modal.bundle.js: @lukso/up-modal ${pkgVersion("@lukso/up-modal")}, @wagmi/core ${pkgVersion("@wagmi/core")}, viem ${pkgVersion("viem")}. Built by scripts/build-vendor.mjs (npm run build:vendor). Licenses: vendor/up-modal.bundle.LICENSES.md */`,
+  },
+  logLevel: "warning",
+});
+
+// Collect the package of every bundled input file and its license text.
+const packages = new Map();
+for (const input of Object.keys(result.metafile.inputs)) {
+  // The innermost node_modules/<package> that has a package.json (files that a
+  // package pre-bundled from its own dependencies count as that package).
+  const dirs = [...input.matchAll(/node_modules\/((?:@[^/]+\/)?[^/]+)\//g)].map(m => path.join(ROOT, input.slice(0, m.index + m[0].length)));
+  const dir = dirs.reverse().find(d => existsSync(path.join(d, "package.json")));
+  if (!dir || packages.has(dir)) continue;
+  const pkg = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8"));
+  const licenseFile = readdirSync(dir).find(f => /^(licen[cs]e|copying)(\.|$)/i.test(f));
+  packages.set(dir, {
+    name: pkg.name,
+    version: pkg.version,
+    license: typeof pkg.license === "string" ? pkg.license : pkg.license?.type ?? "see text",
+    text: licenseFile ? readFileSync(path.join(dir, licenseFile), "utf8").trim() : null,
+  });
+}
+const list = [...packages.values()].sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
+const out = [
+  "# Licenses of the packages bundled in `vendor/up-modal.bundle.js`",
+  "",
+  "Generated by `scripts/build-vendor.mjs`. Stubbed out (not bundled): " + STUBBED.map(s => `\`${s}\``).join(", ") + ".",
+  "",
+  "| Package | Version | License |",
+  "|---|---|---|",
+  ...list.map(p => `| ${p.name} | ${p.version} | ${p.license} |`),
+  "",
+];
+for (const p of list) {
+  out.push(`## ${p.name}@${p.version} (${p.license})`, "");
+  out.push(p.text ? "```text\n" + p.text.replace(/```/g, "'''") + "\n```" : "_No license file in the package; license field: " + p.license + "._", "");
+}
+writeFileSync(LICENSES, out.join("\n"));
+
+const missing = list.filter(p => !p.text).map(p => `${p.name}@${p.version}`);
+const size = readFileSync(OUT).length;
+console.log(`${path.relative(ROOT, OUT)}: ${(size / 1024).toFixed(0)} KiB, ${list.length} packages`);
+if (missing.length) console.log(`No license file (license field only): ${missing.join(", ")}`);
+if (!existsSync(OUT)) process.exit(1);

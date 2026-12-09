@@ -66,6 +66,18 @@ hidden files and other file types (403). Stop it with Ctrl+C.
 | `?lsp7=<address>` | The LSP7 token K01 sends 1 unit of (default: the profile's first `LSP5ReceivedAssets[]` entry). |
 | `?lsp7Amount=<raw units>` | How many units K01 sends (default 1). |
 
+## Security model
+
+- The page holds **no keys and no secrets**. Every transaction is created by the page and signed (or rejected) in your own
+  wallet; the page only calls the injected provider (`eth_requestAccounts`, `eth_call`, `eth_sendTransaction`).
+- **LUKSO mainnet is always blocked.** By default sending only works on LUKSO Testnet for the test profile above;
+  `?anyProfile=1` allows other Testnet profiles.
+- The addresses in the code are public Testnet addresses: the test profile, its controllers, and "disposable" controller
+  addresses that nobody holds a key for. K01/K03 send tiny Testnet amounts to a fixed Testnet address.
+- No network calls besides your wallet, no analytics, no CDN. Results are stored only in your browser's `localStorage`.
+  On-chain values are rendered as text (no `innerHTML`).
+- Forks are welcome for testing other wallets; change `TEST_PROFILE` in `lsp6.js` to your own Testnet profile.
+
 ## Self-check
 
 ```sh
